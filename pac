@@ -221,8 +221,9 @@ pac() {
     local CHECKUPDATES_COMMAND=${CHECKUPDATES_COMMAND:-checkupdates}
   fi
   case $1 in
-    "" | --help | -h | help)
-      # Listing the options doesn't need a package manager.
+    "" | --help | -h | help | outdated | stale | deptree | needed_by | deps | needs | depends_on | unlock)
+      # These don't run the package manager (they list options, or only use
+      # checkupdates/pactree/rm, which are checked where they're used).
       ;;
     *)
       # Stop here if it's missing, instead of running it and getting "command not found".
@@ -337,9 +338,9 @@ pac() {
       # but the underlying "checkupdates" (as well as checkupdates+aur BUT NOT checkupdates-aur), does exit 2.
       # Should it?
       if [ "${PAC_USE_AUR}" ]; then
-        needs checkupdates+aur "from the AUR; run: pac install checkupdates+aur" || return 1
+        needs "$CHECKUPDATES_COMMAND" "checkupdates+aur is in the AUR; run: pac install checkupdates+aur (or set CHECKUPDATES_COMMAND)" || return 1
       else
-        needs checkupdates provided by pacman-contrib || return 1
+        needs "$CHECKUPDATES_COMMAND" "checkupdates is provided by pacman-contrib (or set CHECKUPDATES_COMMAND)" || return 1
       fi
       [ "$PAC_MUTE_CMD_ECHO" ] || echo_yellow $CHECKUPDATES_COMMAND
       # This causes it to also ignore ignored packages or groups (pacman and yay already ignore them when updating).

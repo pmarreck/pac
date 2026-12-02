@@ -137,6 +137,23 @@ setup pacman pactree
 run_pac -- deptree foo
 if [ "$STATUS" -eq 0 ] && [ "$(cat "$LOG")" = $'pactree foo\npactree -r foo' ]; then pass "deptree runs pactree both ways"; else fail "deptree runs pactree both ways"; fi
 
+setup pacman pactree
+run_pac PAC_USE_AUR=1 -- needed_by --flat foo
+expect_calls "pactree-only commands don't need the AUR helper" "pactree -u foo"
+
+# outdated needs /etc/pacman.conf for its ignore list, but works without it.
+setup pacman checkupdates
+run_pac -- outdated
+expect_calls "outdated runs checkupdates" "checkupdates "
+
+setup pacman mychecker
+run_pac PAC_USE_AUR=1 CHECKUPDATES_COMMAND=mychecker -- outdated
+expect_calls "outdated honors CHECKUPDATES_COMMAND without yay or checkupdates+aur" "mychecker "
+
+setup pacman
+run_pac -- outdated
+expect_refusal "missing checkupdates stops outdated" "I require checkupdates"
+
 echo
 echo "$passes passed, $failures failed"
 [ "$failures" -eq 0 ]
