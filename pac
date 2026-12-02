@@ -23,6 +23,63 @@ echo_yellow() {
   echo -e "${ANSI}${TXTYLW}${1}${ANSI}${TXTRST}"
 }
 
+# AUR helpers pac knows how to drive. Both accept pacman's own flags.
+_PAC_AUR_HELPERS="yay paru"
+
+# Prints the AUR helper to use: $PAC_AUR_HELPER if set, otherwise the first
+# supported helper found in PATH, otherwise yay (so error messages name something).
+_pac_aur_helper() {
+  if [ "${PAC_AUR_HELPER}" ]; then
+    echo "${PAC_AUR_HELPER}"
+    return
+  fi
+  local helper
+  for helper in $_PAC_AUR_HELPERS; do
+    if command -v "$helper" >/dev/null 2>&1; then
+      echo "$helper"
+      return
+    fi
+  done
+  echo yay
+}
+
+# yay and paru are AUR packages themselves, so pacman can't install them.
+# Explain how to bootstrap one (this is what each project's README says to do).
+_pac_aur_helper_missing() {
+  local helper=$1
+  local docs
+  case $helper in
+    yay) docs="https://github.com/Jguer/yay#installation" ;;
+    paru) docs="https://github.com/Morganamilo/paru#installation" ;;
+  esac
+  cat >&2 << EOF
+PAC_USE_AUR is set, but the AUR helper "$helper" is not installed or in PATH.
+$helper lives in the AUR, not the official repos, so "pacman -S $helper" won't find it.
+Build it once from the AUR, as your regular user (not root; makepkg refuses to run as root):
+  sudo pacman -S --needed git base-devel
+  git clone https://aur.archlinux.org/$helper.git
+  cd $helper && makepkg -si
+See $docs
+(Or set PAC_AUR_HELPER to one of: $_PAC_AUR_HELPERS)
+EOF
+}
+
+# Make sure the package manager pac is about to call actually exists.
+_pac_check_command() {
+  local cmd=$1
+  case " $_PAC_AUR_HELPERS " in
+    *" $cmd "*)
+      command -v "$cmd" >/dev/null 2>&1 || { _pac_aur_helper_missing "$cmd"; return 1; }
+      ;;
+    *)
+      case $cmd in
+        pacman) needs pacman it comes as part of archlinux ;;
+        *) needs "$cmd" "check PACMAN_COMMAND" ;;
+      esac
+      ;;
+  esac
+}
+
 # Arch's pacman has a terrible UI/UX, so...
 # Note: May need to run as sudo for some ops. See note below.
 # Note: The Arch docs strongly recommend against updating the package db (a "sync") without also upgrading the relevant local packages.
@@ -41,7 +98,10 @@ Are you tired of running "man pacman" every other time you need to use it for so
 I have a possible solution! PAC! A sane wrapper for pacman (and yay, if you turn on AUR support)
 
 Configuration:
-      Set PAC_USE_AUR env variable to include the AUR- This currently depends on and requires the installation of "yay".
+      Set PAC_USE_AUR env variable to include the AUR- This requires an AUR helper: "yay" or "paru".
+         pac uses whichever one is installed (yay first), or the one named in PAC_AUR_HELPER.
+         The helpers live in the AUR themselves; if neither is installed, pac prints how to build one.
+         Run AUR installs as your regular user, not with sudo (the helper asks for sudo when it needs it).
       Set PAC_MUTE_CMD_ECHO env variable to stop pac from printing out the underlying command it will run before it runs it.
 
 Usage: 
@@ -121,7 +181,7 @@ EOF
 
 _pac_opts() {
   cat << EOF
-      ENV vars that affect behavior when set: PAC_USE_AUR, PAC_MUTE_CMD_ECHO
+      ENV vars that affect behavior when set: PAC_USE_AUR, PAC_AUR_HELPER (yay|paru), PAC_MUTE_CMD_ECHO
       Options:
       pac --help | -h | help
       pac install | i | upgrade | update | up | system_upgrade | su [--force-refresh] [<packagename>]
@@ -145,19 +205,28 @@ EOF
 
 pac() {
   if [ "${PAC_USE_AUR}" ]; then # if it's set...
-    local PACMAN_COMMAND=${PACMAN_COMMAND:-yay}
+    if [ "${PAC_AUR_HELPER}" ]; then
+      case " $_PAC_AUR_HELPERS " in
+        *" ${PAC_AUR_HELPER} "*) ;;
+        *)
+          echo >&2 "Unsupported PAC_AUR_HELPER \"${PAC_AUR_HELPER}\"; pac supports: $_PAC_AUR_HELPERS"
+          return 1
+          ;;
+      esac
+    fi
+    local PACMAN_COMMAND=${PACMAN_COMMAND:-$(_pac_aur_helper)}
     local CHECKUPDATES_COMMAND=${CHECKUPDATES_COMMAND:-checkupdates+aur}
   else
     local PACMAN_COMMAND=${PACMAN_COMMAND:-pacman}
     local CHECKUPDATES_COMMAND=${CHECKUPDATES_COMMAND:-checkupdates}
   fi
-  case $PACMAN_COMMAND in
-    yay)
-      # [ "$PAC_MUTE_CMD_ECHO" ] || echo_yellow "Including the AUR..."
-      needs yay "run: pacman -S --needed git base-devel yay"
+  case $1 in
+    "" | --help | -h | help)
+      # Listing the options doesn't need a package manager.
       ;;
-    pacman)
-      needs pacman it comes as part of archlinux
+    *)
+      # Stop here if it's missing, instead of running it and getting "command not found".
+      _pac_check_command "$PACMAN_COMMAND" || return 1
       ;;
   esac
   case $1 in
@@ -247,7 +316,7 @@ pac() {
       esac
       ;;
     clean | c | purge)
-      needs paccache provided by pacman-contrib
+      needs paccache provided by pacman-contrib || return 1
       echo "Cleaning all cached package data for uninstalled packages."
       [ "$PAC_MUTE_CMD_ECHO" ] || echo_yellow "paccache -ruk0"
       paccache -ruk0
@@ -268,9 +337,9 @@ pac() {
       # but the underlying "checkupdates" (as well as checkupdates+aur BUT NOT checkupdates-aur), does exit 2.
       # Should it?
       if [ "${PAC_USE_AUR}" ]; then
-        needs checkupdates+aur from the AUR
+        needs checkupdates+aur "from the AUR; run: pac install checkupdates+aur" || return 1
       else
-        needs checkupdates provided by pacman-contrib
+        needs checkupdates provided by pacman-contrib || return 1
       fi
       [ "$PAC_MUTE_CMD_ECHO" ] || echo_yellow $CHECKUPDATES_COMMAND
       # This causes it to also ignore ignored packages or groups (pacman and yay already ignore them when updating).
@@ -295,7 +364,7 @@ pac() {
       { [ "$filtered_updates" ] && echo "$filtered_updates"; } || echo "Up to date."
       ;;
     deptree)
-      needs pactree provided by pacman-contrib
+      needs pactree provided by pacman-contrib || return 1
       shift;
       echo "Packages that the named package depends on:"
       [ "$PAC_MUTE_CMD_ECHO" ] || echo_yellow "pactree $*"
@@ -306,7 +375,7 @@ pac() {
       pactree -r $*
       ;;
     needed_by | deps)
-      needs pactree provided by pacman-contrib
+      needs pactree provided by pacman-contrib || return 1
       case $2 in
         "--flat" | "--unique")
           shift; shift;
@@ -322,7 +391,7 @@ pac() {
       esac
       ;;
     needs | depends_on)
-      needs pactree provided by pacman-contrib
+      needs pactree provided by pacman-contrib || return 1
       case $2 in
         "--flat" | "--unique")
           shift; shift;
