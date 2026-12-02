@@ -15,9 +15,16 @@ INSTALLATION: Just put `pac` in your `PATH`. Make sure it's executable. Done. (N
 
 Note: In some cases you will be asked to rerun as `sudo` if needed.
 
+TESTS: `bash test/pac_test.bash` runs pac against stub `pacman`/`yay`/`paru` commands, so it works on any machine with `bash`.
+
 ### Configuration
 
-      Set `PAC_USE_AUR` env variable to include the AUR- This currently depends on and requires the installation of "yay".
+      Set `PAC_USE_AUR` env variable to include the AUR- This requires an AUR helper: "yay" or "paru".
+         pac uses whichever one is installed (yay first), or the one named in `PAC_AUR_HELPER`.
+         The helpers live in the AUR themselves, so `pacman -S yay` won't work; if neither is installed,
+         pac prints how to build one (see https://github.com/Jguer/yay#installation
+         or https://github.com/Morganamilo/paru#installation).
+         Run AUR installs as your regular user, not with `sudo` (the helper asks for sudo when it needs it).
       Set `PAC_MUTE_CMD_ECHO` env variable to stop pac from printing out the underlying command it will run before it runs it.
 
 ### Usage 
@@ -94,7 +101,7 @@ Note: In some cases you will be asked to rerun as `sudo` if needed.
 
 ## Future improvements?
 
-1) Still testing AUR interop, so far so good... (currently this depends on `yay` being installed and the `PAC_USE_AUR` env var being set)
+1) Still testing AUR interop, so far so good... (this depends on `yay` or `paru` being installed and the `PAC_USE_AUR` env var being set)
 
 2) Include relevant posts scraped from the archlinux RSS feed about packages being updated, before updating them, so you can catch warnings and whatnot and bail if necessary
 
